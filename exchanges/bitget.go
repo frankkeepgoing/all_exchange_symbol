@@ -3,13 +3,15 @@ package exchanges
 import (
 	"all_exchange_symbol/models"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"time"
 )
 
 type Bitget struct {
-	Name string
+	Name   string
+	client *http.Client
 }
 
 type BitgetSymbol struct {
@@ -34,11 +36,14 @@ type BitgetFuturesSymbol struct {
 	FeeRateUpRatio      string `json:"feeRateUpRatio"`
 	MakerFeeRate        string `json:"makerFeeRate"`
 	TakerFeeRate        string `json:"takerFeeRate"`
-	Status              string `json:"status"`
+	SymbolStatus        string `json:"symbolStatus"` // v2 API uses symbolStatus
 }
 
 func NewBitget() *Bitget {
-	return &Bitget{Name: "bitget"}
+	return &Bitget{
+		Name:   "bitget",
+		client: &http.Client{Timeout: 15 * time.Second},
+	}
 }
 
 func (b *Bitget) GetName() string {
@@ -46,7 +51,8 @@ func (b *Bitget) GetName() string {
 }
 
 func (b *Bitget) FetchSpotSymbols() ([]models.Symbol, error) {
-	resp, err := http.Get("https://api.bitget.com/api/spot/v1/public/products")
+	// Bitget v2 API
+	resp, err := b.client.Get("https://api.bitget.com/api/v2/spot/public/symbols")
 	if err != nil {
 		return nil, err
 	}
@@ -67,8 +73,15 @@ func (b *Bitget) FetchSpotSymbols() ([]models.Symbol, error) {
 		return nil, err
 	}
 
+	if result.Code != "00000" {
+		return nil, fmt.Errorf("Bitget spot API error: code=%s msg=%s", result.Code, result.Msg)
+	}
+
 	var symbols []models.Symbol
 	for _, s := range result.Data {
+		if s.Status != "online" {
+			continue
+		}
 		symbols = append(symbols, models.Symbol{
 			Exchange:  b.Name,
 			Type:      "spot",
@@ -81,7 +94,8 @@ func (b *Bitget) FetchSpotSymbols() ([]models.Symbol, error) {
 }
 
 func (b *Bitget) FetchFuturesSymbols() ([]models.Symbol, error) {
-	resp, err := http.Get("https://api.bitget.com/api/mix/v1/market/contracts?productType=umcbl")
+	// Bitget v2 API — USDT-FUTURES
+	resp, err := b.client.Get("https://api.bitget.com/api/v2/mix/market/contracts?productType=USDT-FUTURES")
 	if err != nil {
 		return nil, err
 	}
@@ -102,8 +116,15 @@ func (b *Bitget) FetchFuturesSymbols() ([]models.Symbol, error) {
 		return nil, err
 	}
 
+	if result.Code != "00000" {
+		return nil, fmt.Errorf("Bitget futures API error: code=%s msg=%s", result.Code, result.Msg)
+	}
+
 	var symbols []models.Symbol
 	for _, s := range result.Data {
+		if s.SymbolStatus != "normal" {
+			continue
+		}
 		symbols = append(symbols, models.Symbol{
 			Exchange:  b.Name,
 			Type:      "futures",

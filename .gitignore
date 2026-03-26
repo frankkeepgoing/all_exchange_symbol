@@ -5,6 +5,8 @@
 *.so
 *.dylib
 exchange_symbols
+exchange_tracker
+exchange_tracker.service
 
 # Test binary, built with `go test -c`
 *.test

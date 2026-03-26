@@ -10,7 +10,8 @@ import (
 )
 
 type Binance struct {
-	Name string
+	Name   string
+	client *http.Client
 }
 
 type BinanceSpotSymbol struct {
@@ -24,7 +25,10 @@ type BinanceFuturesSymbol struct {
 }
 
 func NewBinance() *Binance {
-	return &Binance{Name: "binance"}
+	return &Binance{
+		Name:   "binance",
+		client: &http.Client{Timeout: 15 * time.Second},
+	}
 }
 
 func (b *Binance) GetName() string {
@@ -34,14 +38,12 @@ func (b *Binance) GetName() string {
 func (b *Binance) FetchSpotSymbols() ([]models.Symbol, error) {
 	log.Printf("开始获取币安现货交易对数据...")
 
-	resp, err := http.Get("https://api.binance.com/api/v3/exchangeInfo")
+	resp, err := b.client.Get("https://api.binance.com/api/v3/exchangeInfo")
 	if err != nil {
 		log.Printf("币安现货API请求失败: %v", err)
 		return nil, err
 	}
 	defer resp.Body.Close()
-
-	log.Printf("币安现货API请求成功，状态码: %d", resp.StatusCode)
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -58,11 +60,11 @@ func (b *Binance) FetchSpotSymbols() ([]models.Symbol, error) {
 		return nil, err
 	}
 
-	log.Printf("从币安API获取到 %d 个现货交易对", len(result.Symbols))
-
 	var symbols []models.Symbol
-
 	for _, s := range result.Symbols {
+		if s.Status != "TRADING" {
+			continue
+		}
 		symbols = append(symbols, models.Symbol{
 			Exchange:  b.Name,
 			Type:      "spot",
@@ -71,21 +73,19 @@ func (b *Binance) FetchSpotSymbols() ([]models.Symbol, error) {
 		})
 	}
 
-	log.Printf("币安现货交易对处理完成 - 共 %d 个", len(symbols))
+	log.Printf("币安现货交易对处理完成 - 共 %d 个 (TRADING状态)", len(symbols))
 	return symbols, nil
 }
 
 func (b *Binance) FetchFuturesSymbols() ([]models.Symbol, error) {
 	log.Printf("开始获取币安合约交易对数据...")
 
-	resp, err := http.Get("https://fapi.binance.com/fapi/v1/exchangeInfo")
+	resp, err := b.client.Get("https://fapi.binance.com/fapi/v1/exchangeInfo")
 	if err != nil {
 		log.Printf("币安合约API请求失败: %v", err)
 		return nil, err
 	}
 	defer resp.Body.Close()
-
-	log.Printf("币安合约API请求成功，状态码: %d", resp.StatusCode)
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -102,11 +102,11 @@ func (b *Binance) FetchFuturesSymbols() ([]models.Symbol, error) {
 		return nil, err
 	}
 
-	log.Printf("从币安API获取到 %d 个合约交易对", len(result.Symbols))
-
 	var symbols []models.Symbol
-
 	for _, s := range result.Symbols {
+		if s.Status != "TRADING" {
+			continue
+		}
 		symbols = append(symbols, models.Symbol{
 			Exchange:  b.Name,
 			Type:      "futures",
@@ -115,6 +115,6 @@ func (b *Binance) FetchFuturesSymbols() ([]models.Symbol, error) {
 		})
 	}
 
-	log.Printf("币安合约交易对处理完成 - 共 %d 个", len(symbols))
+	log.Printf("币安合约交易对处理完成 - 共 %d 个 (TRADING状态)", len(symbols))
 	return symbols, nil
 }

@@ -95,14 +95,17 @@ func main() {
 }
 
 func runDaemon(exchange string, cfg *config.Config) {
-	log.Println("Starting daemon mode with 5-second intervals...")
+	log.Println("Starting daemon mode with 5-minute intervals...")
 	if exchange != "" {
 		log.Printf("Monitoring exchange: %s", exchange)
 	} else {
 		log.Println("Monitoring all exchanges")
 	}
 
-	ticker := time.NewTicker(5 * time.Second)
+	// Run immediately on start, then every 5 minutes
+	performSynchronization(exchange, cfg)
+
+	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
 
 	for {

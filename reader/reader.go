@@ -4,6 +4,7 @@ import (
 	"all_exchange_symbol/exchanges"
 	"all_exchange_symbol/models"
 	"log"
+	"strings"
 	"sync"
 )
 
@@ -82,6 +83,7 @@ func (r *Reader) FetchAllSymbols() ([]models.Symbol, error) {
 }
 
 func (r *Reader) FetchSymbolsByExchange(exchangeName string) ([]models.Symbol, error) {
+	exchangeName = strings.ToLower(exchangeName)
 	for _, exchange := range r.exchanges {
 		if exchange.GetName() == exchangeName {
 			var allSymbols []models.Symbol

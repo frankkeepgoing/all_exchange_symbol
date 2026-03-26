@@ -9,7 +9,8 @@ import (
 )
 
 type Bybit struct {
-	Name string
+	Name   string
+	client *http.Client
 }
 
 type BybitSymbol struct {
@@ -30,7 +31,10 @@ type BybitFuturesSymbol struct {
 }
 
 func NewBybit() *Bybit {
-	return &Bybit{Name: "bybit"}
+	return &Bybit{
+		Name:   "bybit",
+		client: &http.Client{Timeout: 15 * time.Second},
+	}
 }
 
 func (b *Bybit) GetName() string {
@@ -38,7 +42,7 @@ func (b *Bybit) GetName() string {
 }
 
 func (b *Bybit) FetchSpotSymbols() ([]models.Symbol, error) {
-	resp, err := http.Get("https://api.bybit.com/v5/market/instruments-info?category=spot")
+	resp, err := b.client.Get("https://api.bybit.com/v5/market/instruments-info?category=spot")
 	if err != nil {
 		return nil, err
 	}
@@ -64,6 +68,9 @@ func (b *Bybit) FetchSpotSymbols() ([]models.Symbol, error) {
 
 	var symbols []models.Symbol
 	for _, s := range result.Result.List {
+		if s.Status != "Trading" {
+			continue
+		}
 		symbols = append(symbols, models.Symbol{
 			Exchange:  b.Name,
 			Type:      "spot",
@@ -76,7 +83,7 @@ func (b *Bybit) FetchSpotSymbols() ([]models.Symbol, error) {
 }
 
 func (b *Bybit) FetchFuturesSymbols() ([]models.Symbol, error) {
-	resp, err := http.Get("https://api.bybit.com/v5/market/instruments-info?category=linear")
+	resp, err := b.client.Get("https://api.bybit.com/v5/market/instruments-info?category=linear")
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +109,9 @@ func (b *Bybit) FetchFuturesSymbols() ([]models.Symbol, error) {
 
 	var symbols []models.Symbol
 	for _, s := range result.Result.List {
+		if s.Status != "Trading" {
+			continue
+		}
 		symbols = append(symbols, models.Symbol{
 			Exchange:  b.Name,
 			Type:      "futures",

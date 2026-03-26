@@ -9,7 +9,8 @@ import (
 )
 
 type Gate struct {
-	Name string
+	Name   string
+	client *http.Client
 }
 
 type GateSymbol struct {
@@ -36,7 +37,10 @@ type GateFuturesContract struct {
 }
 
 func NewGate() *Gate {
-	return &Gate{Name: "gate"}
+	return &Gate{
+		Name:   "gate",
+		client: &http.Client{Timeout: 15 * time.Second},
+	}
 }
 
 func (g *Gate) GetName() string {
@@ -44,7 +48,7 @@ func (g *Gate) GetName() string {
 }
 
 func (g *Gate) FetchSpotSymbols() ([]models.Symbol, error) {
-	resp, err := http.Get("https://api.gateio.ws/api/v4/spot/currency_pairs")
+	resp, err := g.client.Get("https://api.gateio.ws/api/v4/spot/currency_pairs")
 	if err != nil {
 		return nil, err
 	}
@@ -63,6 +67,9 @@ func (g *Gate) FetchSpotSymbols() ([]models.Symbol, error) {
 
 	var symbols []models.Symbol
 	for _, s := range result {
+		if s.TradeStatus != "tradable" {
+			continue
+		}
 		symbols = append(symbols, models.Symbol{
 			Exchange:  g.Name,
 			Type:      "spot",
@@ -75,7 +82,7 @@ func (g *Gate) FetchSpotSymbols() ([]models.Symbol, error) {
 }
 
 func (g *Gate) FetchFuturesSymbols() ([]models.Symbol, error) {
-	resp, err := http.Get("https://api.gateio.ws/api/v4/futures/usdt/contracts")
+	resp, err := g.client.Get("https://api.gateio.ws/api/v4/futures/usdt/contracts")
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +101,9 @@ func (g *Gate) FetchFuturesSymbols() ([]models.Symbol, error) {
 
 	var symbols []models.Symbol
 	for _, s := range result {
+		if s.InDelisting {
+			continue
+		}
 		symbols = append(symbols, models.Symbol{
 			Exchange:  g.Name,
 			Type:      "futures",

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+
+	"gorm.io/gorm/clause"
 )
 
 type Writer struct {
@@ -34,13 +36,41 @@ func (w *Writer) WriteSymbolsToDatabase(symbols []models.Symbol) error {
 		return nil
 	}
 
-	result := database.DB.Create(&symbols)
+	// Use OnConflict DoNothing to handle duplicate combination keys gracefully
+	result := database.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&symbols)
 	if result.Error != nil {
 		log.Printf("Error writing symbols to database: %v", result.Error)
 		return result.Error
 	}
 
-	log.Printf("Successfully wrote %d symbols to database", len(symbols))
+	log.Printf("Successfully wrote %d symbols to database (rows affected: %d)", len(symbols), result.RowsAffected)
+	return nil
+}
+
+func (w *Writer) sendTelegramText(text string) error {
+	telegramMsg := TelegramMessage{
+		ChatID:    w.telegramChatID,
+		Text:      text,
+		ParseMode: "Markdown",
+	}
+
+	jsonData, err := json.Marshal(telegramMsg)
+	if err != nil {
+		return err
+	}
+
+	url := fmt.Sprintf("https://api.telegram.org/bot%s/sendMessage", w.telegramBotToken)
+
+	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("telegram API error: status code %d", resp.StatusCode)
+	}
+
 	return nil
 }
 
@@ -52,30 +82,29 @@ func (w *Writer) SendToTelegram(symbols []models.Symbol) error {
 
 	message := w.formatTelegramMessage(symbols)
 
-	telegramMsg := TelegramMessage{
-		ChatID:    w.telegramChatID,
-		Text:      message,
-		ParseMode: "Markdown",
-	}
+	// Split into chunks of ≤3800 chars to stay under Telegram's 4096-char limit
+	const maxLen = 3800
+	for len(message) > 0 {
+		chunk := message
+		if len(chunk) > maxLen {
+			// Find a newline to split on
+			splitAt := maxLen
+			for i := maxLen; i > maxLen-200 && i > 0; i-- {
+				if message[i] == '\n' {
+					splitAt = i
+					break
+				}
+			}
+			chunk = message[:splitAt]
+			message = message[splitAt:]
+		} else {
+			message = ""
+		}
 
-	jsonData, err := json.Marshal(telegramMsg)
-	if err != nil {
-		log.Printf("Error marshaling telegram message: %v", err)
-		return err
-	}
-
-	url := fmt.Sprintf("https://api.telegram.org/bot%s/sendMessage", w.telegramBotToken)
-
-	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-	if err != nil {
-		log.Printf("Error sending telegram message: %v", err)
-		return err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		log.Printf("Telegram API returned status code: %d", resp.StatusCode)
-		return fmt.Errorf("telegram API error: status code %d", resp.StatusCode)
+		if err := w.sendTelegramText(chunk); err != nil {
+			log.Printf("Error sending telegram chunk: %v", err)
+			return err
+		}
 	}
 
 	log.Printf("Successfully sent message to Telegram with %d new symbols", len(symbols))
@@ -162,29 +191,5 @@ func (w *Writer) SendSummaryToTelegram(totalSymbols int, newSymbols int) error {
 		message += "\n✅ No new symbols detected. All markets are up to date!"
 	}
 
-	telegramMsg := TelegramMessage{
-		ChatID:    w.telegramChatID,
-		Text:      message,
-		ParseMode: "Markdown",
-	}
-
-	jsonData, err := json.Marshal(telegramMsg)
-	if err != nil {
-		return err
-	}
-
-	url := fmt.Sprintf("https://api.telegram.org/bot%s/sendMessage", w.telegramBotToken)
-
-	resp, err := http.Post(url, "application/json", bytes.NewBuffer(jsonData))
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("telegram API error: status code %d", resp.StatusCode)
-	}
-
-	log.Println("Summary sent to Telegram successfully")
-	return nil
+	return w.sendTelegramText(message)
 }

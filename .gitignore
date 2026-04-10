@@ -48,6 +48,12 @@ deploy_package/
 # Database files
 *.db
 
+# Personal/private documents (not for GitHub)
+WANG_YANPING_*.md
+*命理*.md
+*择校*.md
+Frank-*.pdf
+Frank-*.txt
 
 # Temporary files
 tmp/
